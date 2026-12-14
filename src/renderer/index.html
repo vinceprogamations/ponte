@@ -34,10 +34,9 @@
           <span class="direct-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
           <span><strong></strong><small></small></span>
         </button>
-        <div class="nav-section"><span>Texto</span><button type="button" class="add-btn" data-kind="text" title="Novo canal de texto" aria-label="Novo canal de texto">+</button></div>
+        <div class="nav-section"><span>Ponte</span></div>
+        <div class="group" id="call-nav"></div>
         <div class="group" id="text-channels"></div>
-        <div class="nav-section"><span>Voz</span><button type="button" class="add-btn" data-kind="voice" title="Nova sala de voz" aria-label="Nova sala de voz">+</button></div>
-        <div class="group" id="voice-rooms"></div>
       </nav>
 
       <div class="voice-panel" id="voice-panel" hidden>
@@ -50,7 +49,7 @@
           <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
           <span hidden>Tela</span>
         </button>
-        <button class="circle-btn danger" id="btn-leave-side" title="Sair da voz" aria-label="Sair da voz">
+        <button class="circle-btn danger" id="btn-leave-side" title="Desligar" aria-label="Desligar">
           <svg viewBox="0 0 24 24"><path d="M4 15c4.5-4 11.5-4 16 0l-2 3-3-1v-2.5a9 9 0 0 0-6 0V17l-3 1z"/></svg>
         </button>
       </div>
@@ -85,7 +84,7 @@
         </button>
       </header>
 
-      <section class="view" id="view-chat">
+      <section class="view" id="view-chat" hidden>
         <div class="messages" id="messages"></div>
         <div class="drop-hint" id="drop-hint" hidden>
           <div><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg><strong>Solte para enviar</strong><small>Qualquer arquivo de até 500 MB</small></div>
@@ -114,12 +113,12 @@
       <section class="view" id="view-voice" hidden>
         <div class="stage" id="stage"></div>
         <div class="stage-empty" id="stage-empty" hidden>
-          <div class="hero-icon">
-            <svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>
+          <div id="contact-list"></div>
+          <div id="contact-empty" hidden>
+            <h3>Procurando contatos…</h3>
+            <p>Abra a Ponte nos dois computadores e confira se estão na mesma rede.</p>
           </div>
-          <h3>Ninguém falando ainda</h3>
-          <p>Entre para conversar e compartilhar a tela com quem estiver na rede.</p>
-          <button class="pill-btn primary large" id="btn-join">Entrar na voz</button>
+          <button class="pill-btn" id="contact-add">Adicionar por IP</button>
         </div>
         <div class="controls glass" id="controls" data-liquid="30" hidden>
           <button class="ctl toggle" id="ctl-mute" title="Microfone" aria-label="Microfone">
@@ -144,7 +143,7 @@
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>
             <span>Clipe</span>
           </button>
-          <button class="ctl danger" id="ctl-leave" title="Sair da voz" aria-label="Sair da voz">
+          <button class="ctl danger" id="ctl-leave" title="Desligar" aria-label="Desligar">
             <svg viewBox="0 0 24 24"><path d="M4 15c4.5-4 11.5-4 16 0l-2 3-3-1v-2.5a9 9 0 0 0-6 0V17l-3 1z"/></svg>
           </button>
         </div>
@@ -197,7 +196,7 @@
 
         <fieldset class="private-settings" aria-describedby="private-help">
           <legend>Conversa privada</legend>
-          <p id="private-help">Um chat e uma call para dois dispositivos autorizados. O histórico anterior fica reservado e nunca vai para o chat geral.</p>
+          <p id="private-help">O chat fica entre os dois dispositivos pareados. Ligar para alguém não libera a conversa.</p>
           <p id="private-status" role="status" aria-live="polite">Consultando proteção…</p>
           <p id="private-identity" class="private-fingerprint"></p>
           <div class="row-input">

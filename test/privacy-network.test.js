@@ -11,7 +11,7 @@ const { PrivacyNetwork } = require('../src/main/privacy-network');
 const vault = { available: () => true, seal: s => Buffer.from(s).toString('base64'), open: s => Buffer.from(s, 'base64').toString() };
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn) { for (let i = 0; i < 180; i++) { if (fn()) return; await wait(50); } throw new Error('timeout'); }
-test('three actual nodes isolate private chat, files, call state and SDP while public calls work', async t => {
+test('three actual nodes isolate private chat, files, call state and SDP without public rooms', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ponte-routing-'));
   const networks = [];
   t.after(() => { for (const n of networks) { n.stop(); n.chat.close(); } fs.rmSync(dir, { recursive: true, force: true }); });
@@ -36,18 +36,12 @@ test('three actual nodes isolate private chat, files, call state and SDP while p
   await until(() => received.b.some(x => x.msg.t === 'chat'));
   await wait(100);
   assert.equal(received.c.length, 0);
-  a.setState({ voice: true, room: 'voz-privada', callSession: 'a-private', sharing: true, screenId: 'secret-screen', cam: true, camId: 'secret-cam' });
-  b.setState({ voice: true, room: 'voz-privada', callSession: 'b-private' });
-  await until(() => a.listPeers().find(p => p.id === 'bbbb').state.callSession === 'b-private');
-  await until(() => b.listPeers().find(p => p.id === 'aaaa').state.screenId === 'secret-screen');
-  await wait(100);
-  assert.deepEqual(c.listPeers().find(p => p.id === 'aaaa').state, {});
-  assert.deepEqual(a.lan.state, {});
-  assert.deepEqual(c.lan.listPeers().find(p => p.id === 'aaaa').state, {});
-  assert.equal(a.sendTo('cccc', { t: 'signal', data: { description: { sdp: 'private-SDP' } } }), false);
-  assert.equal(a.sendTo('bbbb', { t: 'signal', data: { description: { sdp: 'private-SDP' } } }), true);
-  await until(() => received.b.some(x => x.msg.t === 'signal'));
-  assert.equal(received.c.some(x => x.msg.t === 'signal'), false);
+  for (const room of ['sala', 'voz-privada', 'pub-x']) {
+    assert.throws(() => a.setState({ voice: true, room, callSession: 'forged' }));
+    assert.equal(a.sendTo('bbbb', { t: 'signal', room, data: 'old' }), false);
+  }
+  assert.deepEqual(a.chat.listChannels().map(c => c.id), ['privado']);
+  assert.deepEqual(c.chat.listChannels(), []);
   // Legacy packets and public messages claiming a private channel never reach main.
   c.lan.sendTo('aaaa', { t: 'history', msgs: [{ text: 'legacy' }] });
   c.lan.sendTo('aaaa', { t: 'ponte-public-v2', data: { t: 'chat', msg: { id: 'pub-forged', channel: 'privado', text: 'intrusion' } } });
@@ -56,30 +50,30 @@ test('three actual nodes isolate private chat, files, call state and SDP while p
   c.lan.sendTo('aaaa', { t: 'ponte-public-v2', data: { t: 'file-get', id: privateFile } });
   await wait(150);
   assert.equal(received.a.some(x => x.msg.t === 'history' || x.msg.t === 'file-get' || x.msg.msg?.text === 'intrusion'), false);
-  // Delayed private call packet is ignored after a room transition.
-  a.setState({ voice: true, room: 'sala', callSession: 'a-public', sharing: false, cam: false, screenId: '', camId: '' });
-  b.secure.sendTo('aaaa', { t: 'signal', room: 'voz-privada', session: 'b-private', toSession: 'a-private', data: { candidate: 'late' } });
-  c.setState({ voice: true, room: 'sala', callSession: 'c-public' });
-  await until(() => a.listPeers().find(p => p.id === 'cccc').state.callSession === 'c-public');
-  assert.equal(a.sendTo('cccc', { t: 'signal', data: { candidate: 'public-ICE' } }), true);
-  await until(() => received.c.some(x => x.msg.t === 'signal'));
-  assert.equal(received.a.some(x => x.msg.data?.candidate === 'late'), false);
-  a.broadcast({ t: 'chat', msg: { id: 'pub-1', text: 'public', channel: 'geral' } });
-  await until(() => received.c.some(x => x.msg.msg?.text === 'public'));
+  // Even older builds sending cached content cannot repopulate the public chat.
+  const old = { id: 'pub-1', text: 'public', channel: 'geral' };
+  const before = received.a.length;
+  for (const data of [{ t:'history', msgs:[old] }, { t:'chat', msg:old }, { t:'typing', channel:'geral' },
+    { t:'chat-op', id:old.id, op:'edit' }, { t:'file-get', id:privateFile }]) {
+    assert.equal(a.sendTo('cccc', data, false), false);
+    c.lan.sendTo('aaaa', { t:'ponte-public-v2', data });
+  }
+  await wait(150);
+  assert.equal(received.a.length, before);
   // A can call C without admitting C to A and B's paired space.
   assert.equal(a.listPeers().find(p => p.id === 'cccc').callPin, c.secure.pin);
   assert.throws(() => a.direct.dial('cccc', b.secure.pin), /dispositivo mudou/);
   a.direct.dial('cccc', c.secure.pin);
   await until(() => c.direct.status()?.phase === 'incoming');
-  const old = c.direct.status().id;
-  assert.throws(() => a.setState({ voice: true, room: old }));
-  c.direct.end(old);
+  const oldCall = c.direct.status().id;
+  assert.throws(() => a.setState({ voice: true, room: oldCall }));
+  c.direct.end(oldCall);
   await until(() => !a.direct.status());
-  assert.equal(a.state.room, 'sala');
+  assert.ok(!a.state.voice);
   a.direct.dial('cccc', c.secure.pin);
   await until(() => c.direct.status()?.phase === 'incoming');
   const room = c.direct.status().id;
-  c.direct.answer(old);
+  c.direct.answer(oldCall);
   assert.equal(c.direct.status().phase, 'incoming');
   c.direct.answer(room);
   await until(() => a.direct.status()?.phase === 'active');

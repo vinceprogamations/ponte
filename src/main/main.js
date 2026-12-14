@@ -169,15 +169,9 @@ async function startNetwork() {
   node.on('privacy-status', status => {
     send('privacy', { status, channels: chat.listChannels(), history: chat.messages.map(decorate) });
   });
-  node.on('private-call-ended', () => {
-    voiceState.voice = false;
-    voiceState.sharing = false;
-    send('private-call-ended');
-    if (tray) tray.refresh();
-  });
   node.on('private-disconnected', () => {
-    if (media) for (const inc of [...media.incoming.values()]) if (chat.canAccessFile(inc.meta.id, true) || !chat.canAccessFile(inc.meta.id, false)) media._abort(inc.meta.id);
-    if (media) for (const id of media.requested.keys()) if (!chat.canAccessFile(id, false)) media.requested.delete(id);
+    if (media) for (const id of [...media.incoming.keys()]) media._abort(id);
+    media?.requested.clear();
   });
   node.on('log', (line) => {
     console.log(`[rede] ${line}`);
@@ -188,10 +182,8 @@ async function startNetwork() {
     if (tray) tray.refresh();
   });
   node.on('connected', (peerId, privateTransport) => {
-    // Private history never goes through a public socket, including reconnections.
-    const history = privateTransport ? chat.private.messages : chat.recent(300, false);
-    if (!privateTransport) node.sendTo(peerId, { t: 'channels', list: chat.allChannels() }, false);
-    for (const msgs of historyBatches(history)) node.sendTo(peerId, { t: 'history', msgs }, privateTransport);
+    if (!privateTransport) return;
+    for (const msgs of historyBatches(chat.messages)) node.sendTo(peerId, { t: 'history', msgs }, true);
   });
   // Ping de cada amigo (pela conexão da Ponte), mandado à interface a cada 2 s.
   const rtts = {};
@@ -223,10 +215,8 @@ async function startNetwork() {
     } else if (msg.t === 'chat-op') {
       const m = chat.apply(msg, peerId, privateTransport);
       if (m) send('chat:update', decorate(m));
-    } else if (msg.t === 'channels') {
-      if (chat.mergeChannels(msg.list)) send('channels', chat.listChannels());
     } else if (msg.t === 'typing') {
-      send('typing', { from: peerId, channel: String(msg.channel || 'geral').slice(0, 40) });
+      send('typing', { from: peerId, channel: String(msg.channel || '').slice(0, 40) });
     } else if (msg.t === 'signal') {
       send('signal', { from: peerId, data: msg.data, room: msg.room, session: msg.session, toSession: msg.toSession });
     }
@@ -371,12 +361,12 @@ function setupIpc() {
 
   const cleanReply = (r) => (r && typeof r.id === 'string' ? { id: r.id, name: String(r.name || ''), text: String(r.text || '') } : undefined);
   const newMessage = (req, extra = {}) => ({
-    id: `${chat.isPrivateChannel(req?.channel) ? 'pvt-' : 'pub-'}${crypto.randomUUID()}`,
+    id: `pvt-${crypto.randomUUID()}`,
     from: config.id,
     name: config.name,
     text: String((req && req.text) || '').trim().slice(0, 4000),
     ts: Date.now(),
-    channel: String((req && req.channel) || 'geral'),
+    channel: String((req && req.channel) || ''),
     replyTo: cleanReply(req && req.replyTo),
     v: 0,
     ...extra,
@@ -395,13 +385,15 @@ function setupIpc() {
   };
 
   ipcMain.handle('media:send', async (_e, req) => {
-    requireTextChannel(String(req?.channel || 'geral'));
+    requireTextChannel(String(req?.channel || ''));
+    const pair = chat.pin;
     const meta = await media.import({
       srcPath: req && typeof req.path === 'string' && req.path ? req.path : null,
       bytes: req && req.bytes ? req.bytes : null,
       name: req && req.name,
       mime: req && req.mime,
     });
+    if (!pair || chat.pin !== pair) throw new Error('A conversa mudou durante o envio.');
     chat.registerFile(meta.id, chat.isPrivateChannel(req?.channel));
     return publish(newMessage(req, { file: meta })); // quem recebe pede o arquivo (file-get)
   });
@@ -422,18 +414,7 @@ function setupIpc() {
   ipcMain.handle('chat:edit', (_e, { id, text }) => op({ op: 'edit', id: String(id), text: String(text || '') }));
   ipcMain.handle('chat:delete', (_e, id) => op({ op: 'delete', id: String(id) }));
   ipcMain.handle('chat:react', (_e, { id, emoji, on }) => op({ op: 'react', id: String(id), emoji: String(emoji || ''), on: !!on }));
-  ipcMain.on('chat:typing', (_e, channel) => node.broadcast({ t: 'typing', channel: String(channel || 'geral').slice(0, 40) }));
-
-  // Canais de texto e salas de voz
-  const channelsChanged = (c) => {
-    node.broadcast({ t: 'channels', list: [c] });
-    const list = chat.listChannels();
-    send('channels', list);
-    return list;
-  };
-  ipcMain.handle('channels:create', (_e, { kind, name }) => channelsChanged(chat.createChannel(kind, name)));
-  ipcMain.handle('channels:rename', (_e, { id, name }) => channelsChanged(chat.renameChannel(String(id), name)));
-  ipcMain.handle('channels:delete', (_e, id) => channelsChanged(chat.removeChannel(String(id))));
+  ipcMain.on('chat:typing', (_e, channel) => node.broadcast({ t: 'typing', channel: String(channel || '').slice(0, 40) }));
 
   // Abrir/mostrar um arquivo recebido (cópia em Downloads\Ponte, marcada como da internet)
   ipcMain.handle('media:open', async (_e, { id, reveal }) => {
@@ -522,7 +503,7 @@ function setupIpc() {
     for (const k of ['camId', 'screenId']) if (k in patch) allowed[k] = String(patch[k] || '').replace(/[^\w{}-]/g, '').slice(0, 80);
     if ('cam' in patch) allowed.cam = !!patch.cam;
     try { node.setState(allowed); }
-    catch (err) { send('private-call-ended'); send('log', err.message); return; }
+    catch (err) { send('log', err.message); return; }
     for (const k of Object.keys(voiceState)) if (k in allowed) voiceState[k] = allowed[k];
     if (tray) tray.refresh();
   });

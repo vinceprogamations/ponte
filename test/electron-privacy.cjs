@@ -16,6 +16,8 @@ async function until(fn, label, timeout = 25000) {
 function profile(name) {
   const profileDir = path.join(dir, name);
   fs.mkdirSync(path.join(profileDir, 'media'), { recursive: true });
+  fs.mkdirSync(path.join(profileDir, 'public-v2'));
+  fs.writeFileSync(path.join(profileDir, 'public-v2', 'history.json'), JSON.stringify([{ id:'pub-old', channel:'geral', text:'OLD PUBLIC' }]));
   const oldFile = { id: '22222222-2222-4222-8222-222222222222', name: 'old.txt', mime: 'text/plain', size: 10 };
   fs.writeFileSync(path.join(profileDir, 'history.json'), JSON.stringify([{ id: 'legacy-private', from: 'old-owner', name: 'Old owner', text: 'LEGACY PRIVATE SECRET', channel: 'geral', ts: 1, file: oldFile }]));
   fs.writeFileSync(path.join(profileDir, 'media', oldFile.id), 'old secret');
@@ -51,30 +53,35 @@ function profile(name) {
 }
 (async () => {
   const a = profile('Privacy A'), b = profile('Privacy B'), c = profile('Privacy C');
-  for (const p of [a,b,c]) await until(() => p.eval('!!me && channels.length > 0'), 'renderer initialized');
+  for (const p of [a,b,c]) await until(() => p.eval('!!me && view === "voice"'), 'renderer initialized');
   await until(() => a.eval('peers.length === 2'), 'three peers discovered');
   assert.equal(await c.eval('allMessages.some(m => m.id === "legacy-private")'), false);
   await assert.rejects(c.eval('api.openMedia("22222222-2222-4222-8222-222222222222", false)'), /autoriz|acesso/);
   assert.equal(await c.eval('(async()=>{try{return (await fetch("ponte-media://file/22222222-2222-4222-8222-222222222222")).status===404;}catch{return true;}})()'), true);
-  await until(() => a.eval('[...conns.values()].some(c => c.pc.connectionState === "connected")'), 'public voice');
-  console.log('ok real Electron public call connected');
-  const dial = 'document.querySelector(\'.voice-members [aria-label="Ligar só para Privacy B"]\').click()';
+  for (const p of [a,b,c]) {
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(p.dir, 'public-v2', 'history.json'))), []);
+    assert.equal(await p.eval('!channels.length && !allMessages.length && !local.voice && !micStream && !conns.size && document.querySelector("#view-chat").hidden'), true);
+    await assert.rejects(p.eval('api.sendChat({text:"bad", channel:"geral"})'), /acesso/);
+    await p.eval('joinVoice("sala")');
+    assert.equal(await p.eval('local.voice'), false);
+  }
+  console.log('ok upgrade clears general cache and blocks old channels');
+  const dial = 'document.querySelector(\'#contact-list [aria-label="Ligar só para Privacy B"]\').click()';
   const ringing = 'document.querySelector("#dlg-call").open';
-  await until(() => a.eval('conns.size === 2'), 'both friends in public call');
   await a.eval(dial);
   await until(() => b.eval(ringing), 'incoming call');
   assert.equal(await c.eval(ringing), false);
   await b.eval('document.querySelector("#call-end").click()');
-  await until(() => a.eval('!document.querySelector("#dlg-call").open && local.room === "sala" && conns.size === 2'), 'decline keeps group');
+  await until(() => a.eval('!document.querySelector("#dlg-call").open && !local.voice && !conns.size'), 'decline keeps mic off');
   await a.eval(dial);
   await until(() => b.eval(ringing), 'second call');
   await a.eval('document.querySelector("#call-end").click()');
-  await until(() => b.eval('!document.querySelector("#dlg-call").open && local.room === "sala"'), 'cancel keeps group');
+  await until(() => b.eval('!document.querySelector("#dlg-call").open && !local.voice'), 'cancel keeps mic off');
   await a.eval(dial);
   await until(() => b.eval(ringing), 'third call');
   await b.eval('document.querySelector("#call-answer").click()');
   for (const p of [a,b]) await until(() => p.eval('Direct.matches(local.room) && conns.size === 1 && [...conns.values()][0].pc.connectionState === "connected"'), 'direct voice');
-  await until(() => c.eval('local.room === "sala" && conns.size === 0 && remotes.size === 0 && peers.every(p => !p.state.voice)'), 'third peer isolated');
+  await until(() => c.eval('!local.voice && conns.size === 0 && remotes.size === 0 && peers.every(p => !p.state.voice)'), 'third peer isolated');
   assert.equal(await a.eval('me.privacy.paired'), false);
   const previousCanvas = await a.eval('me.autotestCanvas');
   await a.eval('me.autotestCanvas = true');
@@ -87,13 +94,15 @@ function profile(name) {
   for (const p of [a,b]) await until(() => p.eval('!local.voice && !screenStream && !micStream && !conns.size && document.querySelector("#direct-live").hidden'), 'both disconnected');
   console.log('ok direct call, decline, cancel, accept, isolated audio and screen, hangup');
   const code = await a.eval('api.createPrivateInvite()');
-  assert.equal(await a.eval('allMessages.some(m => m.id === "legacy-private" && m.channel === "privado")'), true);
+  assert.equal(await a.eval('!channels.length && !allMessages.length'), true);
   await b.eval(`api.acceptPrivateInvite(${JSON.stringify(code)})`);
   await until(() => a.eval('me.privacy.pending.length === 1'), 'pending device');
   await a.eval('api.approvePrivateDevice(me.privacy.pending[0].fingerprint)');
   await until(() => b.eval('me.privacy.paired && me.privacy.online'), 'paired device');
-  await a.eval('joinVoice("voz-privada")');
-  await b.eval('joinVoice("voz-privada")');
+  for (const p of [a,b]) await until(() => p.eval('hasChat() && !allMessages.length && channels.length === 1'), 'empty private space');
+  await a.eval(dial);
+  await until(() => b.eval(ringing), 'ring after pairing');
+  await b.eval('document.querySelector("#call-answer").click()');
   await until(() => a.eval('[...conns.values()].length === 1 && [...conns.values()][0].pc.connectionState === "connected"'), 'private voice');
   assert.equal(await c.eval('channels.some(c => c.id === "privado" || c.id === "voz-privada")'), false);
   const privateId = await a.eval('(async()=> (await api.sendChat({ channel: "privado", text: "PRIVATE E2E SECRET" })).id)()');
@@ -112,9 +121,7 @@ function profile(name) {
   assert.equal(fs.readFileSync(path.join(b.dir, 'media', largeId)).equals(fs.readFileSync(path.join(a.dir, 'media', largeId))), true);
   assert.equal(fs.existsSync(path.join(c.dir, 'media', largeId)), false);
   console.log('ok interrupted 12 MiB private attachment resumes after TLS reconnect');
-  await a.eval('joinVoice("voz-privada")');
-  await b.eval('joinVoice("voz-privada")');
-  await until(() => a.eval('[...conns.values()].some(c=>c.pc.connectionState==="connected")'), 'private call after reconnect');
+  await until(() => a.eval('Direct.matches(local.room) && [...conns.values()].some(c=>c.pc.connectionState==="connected")'), 'direct call survives chat reconnect');
   await a.eval('startScreen(null, qualityFor(1080, 60), null)');
   await until(() => b.eval('[...remotes.values()].some(r => r.videos?.size > 0)'), 'private screen track');
   const settings = await a.eval('screenStream.getVideoTracks()[0].getSettings()');
@@ -129,9 +136,8 @@ function profile(name) {
   await a.eval('api.revokePrivateDevice()');
   await until(() => a.eval('!local.voice && conns.size === 0'), 'owner media stopped on revoke');
   await until(() => b.eval('!local.voice && conns.size === 0'), 'member media stopped on revoke');
-  await a.eval('joinVoice("sala")');
-  await until(() => a.eval('[...conns.values()].some(c => c.pc.connectionState === "connected")'), 'public voice after revoke');
-  console.log('ok revocation closes private media and public call reconnects');
+  assert.equal(await c.eval('!local.voice && !channels.length && !conns.size && !allMessages.length'), true);
+  console.log('ok revocation closes paired call without entering another room');
   await a.eval('openSettings()');
   assert.equal(await a.eval('document.querySelector("#dlg-settings").open'), true);
   await wait(500);

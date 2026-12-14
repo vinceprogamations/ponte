@@ -1,11 +1,10 @@
 'use strict';
-// Legacy data never enters the public store. Unknown existing attachments are private.
+// Discovery has no chat. Each authorized peer has a separate private store.
 const fs = require('node:fs');
 const path = require('node:path');
 const { ChatStore } = require('./chat');
 const PRIVATE_TEXT = 'privado';
-const PRIVATE_VOICE = 'voz-privada';
-const isPrivateChannel = id => id === PRIVATE_TEXT || id === PRIVATE_VOICE;
+const isPrivateChannel = id => id === PRIVATE_TEXT;
 function read(file, fallback) {
   if (!fs.existsSync(file)) return fallback;
   return JSON.parse(fs.readFileSync(file, 'utf8')); // Fail closed on corrupt migration data.
@@ -18,85 +17,78 @@ class ScopedChatStore {
   constructor(dir) {
     this.dir = dir;
     fs.mkdirSync(dir, { recursive: true });
-    const archiveFile = path.join(dir, 'legacy-private-archive.json');
-    if (!fs.existsSync(archiveFile)) {
-      atomic(archiveFile, { version: 1, history: read(path.join(dir, 'history.json'), []), channels: read(path.join(dir, 'channels.json'), []) });
+    // Reset every launch, including after a downgrade. Never import a public cache
+    // into a new pair or let it reach the renderer/network during startup.
+    const oldPublic = path.join(dir, 'public-v2');
+    for (const file of ['history.json', 'channels.json']) {
+      const target = path.join(oldPublic, file);
+      if (fs.existsSync(target)) atomic(target, []);
     }
-    this.archive = read(archiveFile, null);
-    if (!this.archive || !Array.isArray(this.archive.history)) throw new Error('Arquivo de migração inválido. O histórico foi preservado; a rede não será iniciada.');
-    this.public = new ChatStore(path.join(dir, 'public-v2'));
-    this.public.channels.get('sala').name = 'Call geral';
-    this.private = new ChatStore(path.join(dir, 'private-v2'), { maxHistory: Infinity, defaults: [
-      { id: PRIVATE_TEXT, name: 'Privado 🔒', kind: 'text', fixed: true, ts: 0 },
-      { id: PRIVATE_VOICE, name: 'Call privada 🔒', kind: 'voice', fixed: true, ts: 0 },
-    ] });
-    this.active = false;
     this.filesFile = path.join(dir, 'file-scopes-v2.json');
     this.files = new Map(Object.entries(read(this.filesFile, {})));
-    const mediaDir = path.join(dir, 'media');
-    if (fs.existsSync(mediaDir)) {
-      for (const id of fs.readdirSync(mediaDir)) if (/^[0-9a-f-]{36}$/.test(id) && !this.files.has(id)) this.files.set(id, 'private');
+    const media = path.join(dir, 'media');
+    if (fs.existsSync(media)) {
+      for (const id of fs.readdirSync(media)) if (/^[0-9a-f-]{36}$/.test(id) && !this.files.has(id)) this.files.set(id, 'unassigned');
     }
-    for (const m of [...this.archive.history, ...this.private.messages]) if (m.file?.id) this.files.set(m.file.id, 'private');
-    this.saveFiles();
+    this.active = false;
+    this.pin = null;
   }
   saveFiles() { atomic(this.filesFile, Object.fromEntries(this.files)); }
-  activatePrivate() {
+  // Only a pair already authorized at upgrade can inherit its existing private chat.
+  // Never promote the old shared history or an unpaired device's local archive.
+  setPeer(pin, upgrading = false) {
+    const previous = path.join(this.dir, 'private-v2');
+    const binding = path.join(previous, 'pair.json');
+    if (upgrading && fs.existsSync(path.join(previous, 'history.json')) && !fs.existsSync(binding)) {
+      atomic(binding, pin || 'unassigned');
+    }
+    if (pin === this.pin) return;
+    this.close();
+    this.active = false;
+    this.private = null;
+    this.pin = null;
+    if (!pin || !/^[a-f0-9]{64}$/.test(pin)) return;
+    const dir = read(binding, null) === pin ? previous : path.join(this.dir, 'pairs', pin);
+    this.private = new ChatStore(dir, { maxHistory: Infinity, defaults: [
+      { id: PRIVATE_TEXT, name: 'Privado 🔒', kind: 'text', fixed: true, ts: 0 },
+    ] });
+    this.pin = pin;
+    for (const m of this.private.messages) {
+      if (m.file?.id && this.files.get(m.file.id) !== 'public') this.files.set(m.file.id, pin);
+    }
+    this.saveFiles();
     this.active = true;
-    this.private.merge(this.archive.history.map(m => ({ ...m, legacyChannel: m.channel || 'geral', channel: PRIVATE_TEXT })));
-    this.private.close();
   }
-  get messages() { return [...this.public.messages, ...(this.active ? this.private.messages : [])].sort((a, b) => a.ts - b.ts); }
-  recent(n = 300, privateTransport = false) { return (privateTransport ? this.private : this.public).recent(n); }
-  get(id) { return this.public.get(id) || (this.active ? this.private.get(id) : undefined); }
+  get messages() { return this.active ? this.private.messages : []; }
+  recent(n = 300, privateTransport = false) { return privateTransport && this.active ? this.private.recent(n) : []; }
+  get(id) { return this.active ? this.private.get(id) : undefined; }
   isPrivateChannel(id) { return isPrivateChannel(id); }
-  isPrivateMessage(id) { return !!this.private.get(id) || !String(id).startsWith('pub-'); }
+  isPrivateMessage(id) { return !!this.get(id); }
   registerFile(id, privateTransport) {
-    const scope = privateTransport ? 'private' : 'public';
+    if (!privateTransport || !this.active) throw new Error('Chat privado indisponível.');
+    const scope = this.pin;
     if (this.files.has(id) && this.files.get(id) !== scope) throw new Error('O anexo pertence a outra conversa.');
     this.files.set(id, scope);
     this.saveFiles();
   }
-  canAccessFile(id, privateTransport) { return privateTransport ? this.active && this.files.get(id) !== 'public' : this.files.get(id) === 'public'; }
-  merge(list, privateTransport = undefined) {
+  canAccessFile(id, privateTransport) { return !!privateTransport && this.active && this.files.get(id) === this.pin; }
+  merge(list, privateTransport = true) {
     const out = { fresh: [], updated: [] };
+    if (!this.active || !privateTransport) return out;
     for (const m of list) {
-      if (!m || typeof m.id !== 'string') continue;
-      const priv = isPrivateChannel(m.channel);
-      if (priv && !this.active) continue;
-      if (privateTransport !== undefined && priv !== privateTransport) continue;
-      if (!priv && !m.id.startsWith('pub-')) continue;
-      const store = priv ? this.private : this.public;
-      const other = priv ? this.public : this.private;
-      if (other.get(m.id)) continue;
-      if (m.file?.id) {
-        const scope = priv ? 'private' : 'public';
-        if (this.files.has(m.file.id) && this.files.get(m.file.id) !== scope) continue;
-      }
-      const result = store.merge([m]);
-      if ((result.fresh.length || result.updated.length) && m.file?.id) this.registerFile(m.file.id, priv);
+      if (!m || m.channel !== PRIVATE_TEXT || typeof m.id !== 'string' || m.id.startsWith('pub-')) continue;
+      if (m.file?.id && this.files.has(m.file.id) && this.files.get(m.file.id) !== this.pin) continue;
+      const result = this.private.merge([m]);
+      for (const item of [...result.fresh, ...result.updated]) if (item.file) this.registerFile(item.file.id, true);
       out.fresh.push(...result.fresh);
       out.updated.push(...result.updated);
     }
     return out;
   }
-  apply(op, by, scope = undefined) {
-    const priv = this.isPrivateMessage(op?.id);
-    if ((scope !== undefined && scope !== priv) || (priv && !this.active)) return null;
-    return (priv ? this.private : this.public).apply(op, by);
+  apply(op, by, scope = true) {
+    return this.active && scope ? this.private.apply(op, by) : null;
   }
-  listChannels() { return [...this.public.listChannels(), ...(this.active ? this.private.listChannels() : [])]; }
-  allChannels() { return this.public.allChannels(); }
-  mergeChannels(list) { return this.public.mergeChannels((Array.isArray(list) ? list : []).filter(c => c?.id?.startsWith('pub-'))); }
-  createChannel(kind, name) {
-    const c = this.public.createChannel(kind, name);
-    this.public.channels.delete(c.id);
-    c.id = `pub-${c.id}`;
-    this.public.channels.set(c.id, c);
-    return c;
-  }
-  renameChannel(id, name) { return this.public.renameChannel(id, name); }
-  removeChannel(id) { return this.public.removeChannel(id); }
-  close() { this.public.close(); this.private.close(); }
+  listChannels() { return this.active ? this.private.listChannels().filter(c => c.id === PRIVATE_TEXT) : []; }
+  close() { this.private?.close(); }
 }
-module.exports = { ScopedChatStore, isPrivateChannel, PRIVATE_TEXT, PRIVATE_VOICE };
+module.exports = { ScopedChatStore, isPrivateChannel, PRIVATE_TEXT };

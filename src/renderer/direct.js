@@ -85,9 +85,7 @@ const Direct = (() => {
     $('#call-initials').textContent = initials(info.name);
     $('#call-status').textContent = incoming ? 'Está ligando pra você' : 'Chamando…';
     $('#call-contact').textContent = info.address + ' · ' + (info.paired ? 'Dispositivo pareado' : 'ID ' + info.pin.slice(0, 12).toUpperCase());
-    $('#call-note').textContent = local.voice ?
-      'Ao conectar, você sai da sala atual.' + (local.sharing || local.cam ? ' A tela e a câmera serão desligadas.' : '') :
-      'Só vocês dois participam desta ligação.';
+    $('#call-note').textContent = 'Só vocês dois participam desta ligação.';
     $('#call-answer').hidden = !incoming;
     $('#call-end span').textContent = incoming ? 'Recusar' : 'Cancelar';
     dlg.dataset.direction = info.phase;

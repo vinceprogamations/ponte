@@ -38,9 +38,9 @@ Sem servidor, sem conta, sem configurar nada.
 
 ## Converse.
 
-O canal **#geral** guarda um histórico público novo nos computadores de vocês.<br>
-Quem chega depois recebe apenas o histórico público. O histórico das versões antigas fica reservado para o espaço privado.<br>
-Crie **canais** à vontade, responda, reaja, edite, apague e marque com **@nome**.<br>
+O **chat privado** fica disponível depois de parear dois dispositivos.<br>
+Só a dupla recebe as mensagens e os arquivos dessa conversa.<br>
+Responda, reaja, edite, apague e marque com **@nome**.<br>
 Mande **qualquer arquivo** de até 500 MB: pelo **+**, arrastando para a conversa ou com Ctrl+V.
 
 </div>
@@ -78,7 +78,7 @@ Quem assiste ajusta **o volume da transmissão** separado da voz, até **500%**,
 **Apertar para falar** com qualquer tecla ou botão do mouse, e atalhos que funcionam com o jogo na frente<br>
 (**Ctrl+Shift+M** silencia, **Ctrl+Shift+D** ensurdece, **Ctrl+Shift+X** salva os últimos 30 s da transmissão).<br>
 **Overlay** de quem está falando por cima do jogo, **janela flutuante** da transmissão, **supressão de ruído com IA**,<br>
-**câmera**, **soundboard**, **várias salas de voz** e o status **"Jogando …"** detectado sozinho.
+**câmera**, **soundboard**, **ligações individuais** e o status **"Jogando …"** detectado sozinho.
 
 </div>
 
@@ -132,26 +132,26 @@ A janela se adapta a qualquer tamanho, do canto da tela ao monitor inteiro.
 > Seu amigo faz a mesma coisa. Com os dois na **mesma rede do Radmin VPN** (ou no mesmo Wi-Fi), um aparece
 > na lista **Online** do outro automaticamente. Nada de digitar IP.
 
-## Chat e call privados para duas pessoas
+## Ligações e chat privado
 
 Atualize os computadores para esta versão. Em **Ajustes → Conversa privada**, no computador que vai criar o espaço:
 
-1. Clique em **Criar convite privado**. O histórico anterior aparece em **Privado 🔒**, separado do chat geral. Nenhuma cópia antiga é apagada.
+1. Clique em **Criar convite privado**.
 2. Envie o convite apenas ao seu amigo, por uma conversa que já seja privada. Ele vale por 15 minutos. Fechar os ajustes limpa o convite exibido; você pode gerar outro se precisar.
 3. No outro computador, cole o convite nos ajustes e clique em **Aceitar convite**.
 4. No computador criador, confira o nome, o endereço e a identidade exibida com seu amigo e clique em **Autorizar este dispositivo**. O segundo dispositivo mostra sua própria identidade nos ajustes para comparação.
 
-Só os dois dispositivos autorizados recebem **Privado 🔒**, **Call privada 🔒**, mensagens, arquivos e presença nessa call. Confira o endereço do seu amigo junto com a identidade do dispositivo. O IP ajuda a localizar a pessoa; não concede acesso sozinho. Não cole o convite no chat geral.
+Só a dupla pareada recebe mensagens e arquivos de **Privado 🔒**. Confira o endereço e a identidade do dispositivo com seu amigo antes de aprovar.
 
 As conversas e arquivos privados usam uma conexão TLS 1.3 com certificados vinculados ao pareamento. As chaves ficam protegidas pelo armazenamento seguro do sistema. Copiar nome ou identificador não permite entrar. O armazenamento seguro precisa estar disponível para ativar o espaço privado.
 
-**Call geral** continua disponível para todos, inclusive para os dois membros privados quando quiserem participar. Cada pessoa entra em uma call por vez. Voz, cancelamento de ruído, câmera, captura de tela, resoluções, taxas de quadros e bitrate continuam com as configurações existentes; a mídia permanece ponto a ponto pelo WebRTC.
+Em **Ligações**, escolha a pessoa e clique em **Ligar**. A voz só começa depois que ela atende. Não há salas abertas. A ligação usa WebRTC ponto a ponto e não libera acesso ao chat.
 
 O criador pode **Revogar acesso** nos ajustes. Isso encerra a conexão, as transferências e a call privadas e invalida o convite. Para trocar o segundo computador, faça um novo pareamento. A identidade é persistente; se ela for perdida em uma reinstalação, será preciso parear novamente.
 
-O histórico anterior fica arquivado localmente em `legacy-private-archive.json`, antes de iniciar a rede. Em instalações que não ativaram o espaço privado, ele permanece reservado, sem sincronização pública. As mensagens de todos os canais antigos são reunidas no chat privado dos autorizados; o arquivo original é preservado sem o limite de 2.000 mensagens da conversa pública.
+Ao iniciar a versão 2.3.1, a Ponte limpa o histórico público de `public-v2` e bloqueia o compartilhamento público de mensagens e anexos. Os arquivos antigos não são importados para uma nova dupla. O chat privado existente fica vinculado ao dispositivo já pareado na atualização.
 
-**Cópias que outras pessoas já receberam não podem ser recolhidas.** Clientes antigos continuam com o comportamento antigo entre si; atualize todas as instalações para interromper a retransmissão dessas cópias. Esta versão ignora pacotes antigos de histórico e nunca envia seus dados privados a um cliente antigo. Para conversar na call geral ou no chat geral novo, os participantes precisam usar a versão atualizada.
+**Atualize e reinicie todos os computadores.** As versões antigas podem continuar trocando dados entre si. A atualização não recolhe capturas, arquivos exportados ou cópias externas.
 
 ## Perguntas frequentes
 

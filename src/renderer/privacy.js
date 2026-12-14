@@ -15,8 +15,8 @@ window.PrivateSettings = (() => {
       : paired ? `${status.peer.name} · ${status.online ? 'conexão privada ativa' : 'aguardando conexão privada'}`
       : status.pending.length ? 'Um dispositivo pediu acesso. Confira a identidade com seu amigo antes de autorizar.'
       : awaiting ? 'Convite enviado. Aguarde a aprovação no computador do criador.'
-      : role === 'owner' ? 'Espaço privado criado. O histórico já está reservado; falta autorizar o segundo dispositivo.'
-      : 'O histórico anterior está reservado. Crie um espaço privado ou aceite o convite do seu amigo.';
+      : role === 'owner' ? 'Autorize o segundo dispositivo para liberar o chat privado.'
+      : 'Crie um convite ou aceite o convite do seu amigo para conversar em privado.';
     el('private-identity').textContent = status.fingerprint ? `Sua identidade: ${status.fingerprint.match(/.{1,8}/g).join(' ')}` : '';
     el('private-create').hidden = paired || role === 'member' || awaiting;
     el('private-create').disabled = !status.available;

@@ -53,8 +53,8 @@ function createTray({ getState, actions }) {
       { label: 'Abrir a Ponte', click: actions.show },
       { type: 'separator' },
       s.voice
-        ? { label: 'Sair da voz', click: () => actions.command('leave') }
-        : { label: 'Entrar na voz', click: () => actions.command('join') },
+        ? { label: 'Desligar', click: () => actions.command('leave') }
+        : { label: 'Ver contatos', click: () => actions.command('join') },
       {
         label: 'Silenciar microfone',
         type: 'checkbox',
