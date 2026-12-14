@@ -7,6 +7,7 @@
   <title>Ponte</title>
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="styles-v2.css" />
+  <link rel="stylesheet" href="direct.css" />
 </head>
 <body>
   <div class="ambient" aria-hidden="true"><span class="orbit o1"><i></i></span><span class="orbit o2 rev"><i></i></span><span class="orbit o3"><i></i></span><span class="orbit o4 rev"><i></i></span></div>
@@ -29,6 +30,10 @@
       </header>
 
       <nav class="channels">
+        <button id="direct-live" type="button" hidden>
+          <span class="direct-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span><strong></strong><small></small></span>
+        </button>
         <div class="nav-section"><span>Texto</span><button type="button" class="add-btn" data-kind="text" title="Novo canal de texto" aria-label="Novo canal de texto">+</button></div>
         <div class="group" id="text-channels"></div>
         <div class="nav-section"><span>Voz</span><button type="button" class="add-btn" data-kind="voice" title="Nova sala de voz" aria-label="Nova sala de voz">+</button></div>
@@ -159,7 +164,22 @@
     </aside>
   </div>
 
-  <!-- Configurações -->
+  <!-- Ligação individual -->
+  <dialog id="dlg-call" aria-labelledby="call-name" aria-describedby="call-status call-note">
+    <div class="call-card">
+      <div class="call-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>Ligação individual</div>
+      <div class="call-portrait" aria-hidden="true"><span id="call-initials"></span></div>
+      <h2 id="call-name"></h2>
+      <p id="call-status" role="status"></p>
+      <p id="call-contact"></p>
+      <p id="call-note"></p>
+      <div class="call-actions">
+        <button id="call-end" type="button" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13Q12 3 22 13l-2 4-4-1v-3a12 12 0 0 0-8 0v3l-4 1z"/></svg><span>Recusar</span></button>
+        <button id="call-answer" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h4l1 5-2.5 2.5a16 16 0 0 0 6 6L16 14l5 1v4a2 2 0 0 1-2 2C10.5 20.5 3.5 13.5 3 5a2 2 0 0 1 2-2z"/></svg>Atender</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="dlg-settings" closedby="any" aria-labelledby="dlg-settings-title">
     <form method="dialog" class="sheet glass">
       <header class="sheet-head">
@@ -271,7 +291,7 @@
         </label>
 
         <label class="switch-row">
-          <span>Sons de entrada, saída e mensagem</span>
+          <span>Sons de ligação, entrada, saída e mensagem</span>
           <input type="checkbox" role="switch" id="set-sounds" checked />
         </label>
 
@@ -371,6 +391,7 @@
   <script src="audio.js"></script>
   <script src="extras.js"></script>
   <script src="privacy.js"></script>
+  <script src="direct.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

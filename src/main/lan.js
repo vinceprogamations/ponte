@@ -281,7 +281,7 @@ class LanNode extends EventEmitter {
     socket.setKeepAlive(true, 5000);
     const conn = { socket, initiator, ready: false, peerId: null };
     let buf = '';
-    socket.write(JSON.stringify({ t: 'auth', id: this.id, name: this.name, state: this.state }) + '\n');
+    socket.write(JSON.stringify({ t: 'auth', id: this.id, name: this.name, state: this.state, direct: this.direct }) + '\n');
     socket.on('data', (chunk) => {
       buf += chunk.toString('utf8');
       if (buf.length > MAX_LINE) { socket.destroy(); return; }
@@ -322,6 +322,10 @@ class LanNode extends EventEmitter {
       if (remote) p.addresses.add(remote);
       conn.initiator = conn.initiator || msg.id;
       conn.peerId = msg.id;
+      const { pin, port } = msg.direct || {};
+      if (typeof pin === 'string' && /^[a-f0-9]{64}$/.test(pin) && Number.isInteger(port) && port > 0 && port <= 65535) {
+        conn.direct = { pin, port };
+      }
       if (p.conn && p.conn !== conn && p.conn.ready) {
         // Duas conexões com o mesmo par: os dois lados mantêm a mesma, a
         // iniciada pelo id menor.

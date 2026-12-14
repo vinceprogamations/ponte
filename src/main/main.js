@@ -152,6 +152,20 @@ async function startNetwork() {
     },
   });
   node = new PrivacyNetwork({ lan, secure, chat });
+  let ringingNotification;
+  node.on('direct', info => {
+    ringingNotification?.close();
+    ringingNotification = null;
+    if (win && !win.isDestroyed()) {
+      win.flashFrame(info.phase === 'incoming' && !win.isFocused());
+      if (info.phase === 'incoming' && !win.isFocused() && !AUTOTEST && Notification.isSupported()) {
+        ringingNotification = new Notification({ title: 'Ligação individual', body: info.name + ' está ligando', silent: true });
+        ringingNotification.on('click', showWindow);
+        ringingNotification.show();
+      }
+    }
+    send('direct', info);
+  });
   node.on('privacy-status', status => {
     send('privacy', { status, channels: chat.listChannels(), history: chat.messages.map(decorate) });
   });
@@ -250,6 +264,10 @@ function createWindow() {
     win.setContentSize(w || 1280, h || 800);
   }
   win.on('focus', () => win.flashFrame(false));
+  win.webContents.on('render-process-gone', () => node.direct.end(node.direct.status()?.id));
+  win.webContents.on('did-start-loading', () => {
+    if (node.direct.active) node.direct.end(node.direct.active.info.id);
+  });
   // Fechar só esconde: a Ponte continua na bandeja (voz, chat e transmissão seguem).
   win.on('close', (e) => {
     if (quitting || !tray) return;
@@ -328,11 +346,15 @@ function setupIpc() {
   ipcMain.handle('init', () => ({
     me: me(),
     peers: node.listPeers(),
+    direct: node.direct.status(),
     history: chat.messages.map(decorate),
     channels: chat.listChannels(),
     playing: presence ? presence.playing() : '',
   }));
 
+  ipcMain.handle('direct:dial', (_e, id, pin) => node.direct.dial(id, pin));
+  ipcMain.handle('direct:answer', (_e, id) => node.direct.answer(id));
+  ipcMain.handle('direct:end', (_e, id) => node.direct.end(id));
   ipcMain.handle('privacy:status', () => node.secure.status());
   ipcMain.handle('privacy:invite', () => {
     const host = localInterfaces().find(i => i.radmin)?.address || localInterfaces()[0]?.address;

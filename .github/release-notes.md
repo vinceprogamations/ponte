@@ -1,24 +1,16 @@
-## Conversas privadas, sem perder a qualidade da call
+## Ponte 2.3.0 · Ligações individuais
 
-A Ponte 2.2.0 separa a conversa de duas pessoas do espaço geral da rede.
+Quer falar com uma pessoa que está na Call geral? Clique no **telefone verde ao lado do nome dela**. Também dá pra ligar pela lista **Online**, mesmo quando ninguém entrou numa sala.
 
-- **Chat e call privados:** apenas dois dispositivos pareados e autorizados recebem mensagens, arquivos e presença na call privada.
-- **Histórico anterior reservado:** as conversas das versões antigas ficam separadas do chat geral novo, com um arquivo local preservado antes de iniciar a rede.
-- **Conexão privada criptografada:** identidade por dispositivo, TLS 1.3 e confirmação do criador. Copiar nome ou identificador não concede acesso.
-- **Call geral separada:** disponível para o restante do grupo e para os dois membros privados quando quiserem participar.
-- **Tela e áudio preservados:** mesmas configurações de captura, resolução, FPS, bitrate, câmera e processamento de áudio. Os testes locais validaram captura em 1920×1080 a 60 fps configurados, limite de 7,2 Mbps e recebimento de áudio e vídeo.
-- **Reconexão mais resistente:** anexos privados interrompidos voltam a ser pedidos, e históricos grandes são divididos pelo tamanho em bytes para não derrubar a conexão.
+- Só a pessoa escolhida recebe o toque. Ela pode **atender ou recusar**, e quem ligou pode **cancelar**. O convite expira em 30 segundos.
+- Enquanto chama, você continua na sala atual. Quando a pessoa atende, os dois saem das salas anteriores. A câmera e o compartilhamento anteriores param. Ligue de novo o que quiser compartilhar na nova ligação.
+- A ligação tem um contador de duração, animações e aviso de chamada recebida. Você pode desligar os toques em **Configurações**.
+- A ligação individual usa o mesmo áudio, câmera e compartilhamento de tela da Ponte. Ao desligar, a ligação termina para os dois.
+- Ligar para alguém não dá acesso ao **chat privado**, aos arquivos nem ao histórico reservado dos dispositivos pareados.
 
-## Ative o espaço privado uma vez
+**Atualize os dois computadores.** A ligação precisa de conexão direta pela LAN ou pelo Radmin VPN. A Call geral continua aberta ao grupo. Se dois amigos estão em redes diferentes, a Ponte não retransmite a voz de um para o outro pelo seu computador.
 
-1. Atualize os dois computadores e abra **Ajustes → Conversa privada**.
-2. No computador criador, clique em **Criar convite privado** e envie o convite ao seu amigo por uma conversa que já seja privada. Não use o chat geral. O convite vale por 15 minutos.
-3. No outro computador, cole o convite e clique em **Aceitar convite**.
-4. No criador, confira nome, endereço e identidade com seu amigo e clique em **Autorizar este dispositivo**.
-
-O chat **Privado 🔒** e a **Call privada 🔒** ficam disponíveis apenas aos dois dispositivos. Para substituir o convidado, use **Revogar acesso** e faça um novo pareamento.
-
-**Atualize todas as instalações.** Esta versão não retransmite o histórico antigo pelo espaço público, mas versões antigas continuam com o comportamento anterior entre si. Cópias que outras pessoas já receberam não podem ser recolhidas.
+Antes de atender alguém sem pareamento, confira o endereço e a identificação do dispositivo. Para manter o chat e a sala privada com uma pessoa fixa, use **Configurações → Conversa privada**.
 
 ## Como instalar
 

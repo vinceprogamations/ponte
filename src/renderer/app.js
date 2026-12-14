@@ -132,22 +132,26 @@ function ctx() {
 }
 function sound(kind) {
   if (!prefs.read('sounds', true) || (me && me.autotest)) return;
-  const notes = { join: [523, 784], leave: [659, 440], message: [880], online: [660, 880], mention: [988, 1319, 988] }[kind];
+  const notes = { ring: [523, 659, 784, 1047, 784, 659], calling: [440, 554, 659],
+    join: [523, 784], leave: [659, 440], message: [880], online: [660, 880], mention: [988, 1319, 988] }[kind];
   if (!notes) return;
   const c = ctx();
-  notes.forEach((f, i) => {
+  const ringing = kind === 'ring' || kind === 'calling';
+  const oscillators = notes.map((f, i) => {
     const o = c.createOscillator();
     const g = c.createGain();
-    const t = c.currentTime + i * 0.09;
+    const t = c.currentTime + i * (ringing ? 0.155 : 0.09);
     o.type = 'sine';
     o.frequency.value = f;
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(0.08, t + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + (ringing ? 0.52 : 0.18));
     o.connect(g).connect(c.destination);
     o.start(t);
-    o.stop(t + 0.2);
+    o.stop(t + (ringing ? 0.55 : 0.2));
+    return o;
   });
+  return () => oscillators.forEach(o => o.disconnect());
 }
 
 // ------------------------------------------------------------------ medidor de fala
@@ -203,7 +207,7 @@ function onPeers(list) {
     if (local.voice && old) {
       const was = roomOf(old.state) === local.room;
       const is = roomOf(p.state) === local.room;
-      if (!was && is) sound('join');
+      if (!was && is && !Direct.matches(local.room)) sound('join');
       if (was && !is) sound('leave');
     }
   }
@@ -264,6 +268,7 @@ function openConn(id) {
     try {
       c.makingOffer = true;
       await pc.setLocalDescription();
+      if (conns.get(id) !== c) return;
       api.sendSignal(id, { description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
     } catch (err) {
       log(`Erro ao negociar com ${name()}: ${err.message}`);
@@ -272,9 +277,11 @@ function openConn(id) {
     }
   };
   pc.onicecandidate = ({ candidate }) => {
-    if (candidate) api.sendSignal(id, { candidate: candidate.toJSON() });
+    if (candidate && conns.get(id) === c) api.sendSignal(id, { candidate: candidate.toJSON() });
   };
-  pc.ontrack = ({ track, streams }) => onRemoteTrack(id, track, streams[0] || new MediaStream([track]));
+  pc.ontrack = ({ track, streams }) => {
+    if (conns.get(id) === c) onRemoteTrack(id, track, streams[0] || new MediaStream([track]));
+  };
   pc.onconnectionstatechange = () => {
     log(`Mídia com ${name()}: ${pc.connectionState}`);
     if (pc.connectionState === 'failed') pc.restartIce();
@@ -331,6 +338,7 @@ function onSignal({ from, data, room, session, toSession }) {
         await pc.setRemoteDescription({ type: desc.type, sdp: lanBitrate(desc.sdp) });
         if (desc.type === 'offer') {
           await pc.setLocalDescription();
+          if (conns.get(from) !== c) return;
           api.sendSignal(from, { description: { type: pc.localDescription.type, sdp: pc.localDescription.sdp } });
         }
       } else if (data.candidate) {
@@ -532,24 +540,45 @@ function onPtt(down) {
   document.body.classList.toggle('ptt-down', pttDown);
 }
 
-const roomName = (id) => (channels.find((c) => c.id === id) || {}).name || 'Sala de voz';
+const roomName = (id) => Direct.matches(id) ? 'Ligação com ' + Direct.name() : (channels.find((c) => c.id === id) || {}).name || 'Sala de voz';
+let joinAttempt = 0;
 
 async function joinVoice(roomId = 'sala') {
-  if (!channels.some(c => c.id === roomId && c.kind === 'voice')) { toast('Você não tem acesso a essa call.'); return; }
+  const direct = roomId.startsWith('dm-');
+  if (direct ? !Direct.matches(roomId) : !channels.some(c => c.id === roomId && c.kind === 'voice')) { toast('Você não tem acesso a essa call.'); return; }
   if (local.voice && local.room === roomId) { setView('voice'); return; }
   if (local.voice) leaveVoice({ quiet: true });
+  const attempt = ++joinAttempt;
+  const cancelled = () => attempt !== joinAttempt || (direct && !Direct.matches(roomId));
   let raw;
   try {
     raw = await navigator.mediaDevices.getUserMedia({ audio: micConstraints(), video: false });
   } catch (err) {
+    if (cancelled()) return;
     if (prefs.read('micDevice', '')) {
       prefs.write('micDevice', '');
       return joinVoice(roomId);
     }
+    if (direct) throw new Error('Não foi possível usar o microfone. Confira as permissões e tente de novo.');
     toast(`Não foi possível usar o microfone: ${err.message}`);
     return;
   }
-  micStream = await Mic.start(raw);
+  if (cancelled()) { raw.getTracks().forEach(t => t.stop()); return; }
+  let stream;
+  try { stream = await Mic.start(raw); }
+  catch (err) {
+    raw.getTracks().forEach(t => t.stop());
+    if (attempt === joinAttempt) Mic.stop();
+    if (direct) throw err;
+    toast('Falha ao iniciar o microfone.');
+    return;
+  }
+  if (cancelled()) {
+    raw.getTracks().forEach(t => t.stop());
+    if (attempt === joinAttempt) Mic.stop();
+    return;
+  }
+  micStream = stream;
   attachMeter(me.id, micStream);
   local.voice = true;
   local.room = roomId;
@@ -563,7 +592,10 @@ async function joinVoice(roomId = 'sala') {
 }
 
 function leaveVoice({ quiet = false } = {}) {
+  joinAttempt++;
   if (!local.voice) return;
+  if ($('#dlg-screen').open) $('#dlg-screen').close('cancel');
+  const individual = Direct.matches(local.room);
   stopScreen(false);
   stopCam(false);
   local.voice = false;
@@ -575,7 +607,7 @@ function leaveVoice({ quiet = false } = {}) {
   micStream = null;
   detachMeter(me.id);
   Clips.disarm();
-  if (!quiet) sound('leave');
+  if (!quiet && !individual) sound('leave');
   if (view === 'voice') setView('voice');
   render();
 }
@@ -607,11 +639,14 @@ let camStream = null;
 async function toggleCam() {
   if (camStream) { stopCam(); return; }
   if (!local.voice) { toast('Entre numa sala de voz para ligar a câmera.'); return; }
+  const session = local.callSession;
   try {
-    camStream = await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } },
       audio: false,
     });
+    if (session !== local.callSession) { stream.getTracks().forEach(t => t.stop()); return; }
+    camStream = stream;
   } catch (err) {
     toast(`Não foi possível ligar a câmera: ${err.message}`);
     return;
@@ -801,6 +836,8 @@ function updateQualityHint() {
 }
 
 async function startScreen(sourceId, quality, audioChoice) {
+  if (!local.voice) return;
+  const session = local.callSession;
   screenQuality = quality;
   api.selectScreen({ id: sourceId, audio: false });
   const size = {
@@ -809,11 +846,13 @@ async function startScreen(sourceId, quality, audioChoice) {
     frameRate: { ideal: quality.fps, max: quality.fps },
   };
   try {
-    screenStream = me.demo
+    const stream = me.demo
       ? demoScene(quality)
       : me.autotestCanvas
       ? testPattern(quality)
       : await navigator.mediaDevices.getDisplayMedia({ video: size, audio: false });
+    if (session !== local.callSession) { stream.getTracks().forEach(t => t.stop()); return; }
+    screenStream = stream;
   } catch (err) {
     toast(`Não foi possível capturar a tela: ${err.message}`);
     return;
@@ -824,17 +863,21 @@ async function startScreen(sourceId, quality, audioChoice) {
     vt.onended = () => stopScreen();
     // Garante o limite mesmo se a captura ignorar as restrições iniciais.
     await vt.applyConstraints(size).catch(() => {});
+    if (session !== local.callSession || !screenStream) return;
     const s = vt.getSettings();
     log(`Transmitindo ${quality.label}: captura ${s.width}x${s.height} a ${Math.round(s.frameRate)} fps`);
   }
   if (audioChoice) {
     try {
-      screenStream.addTrack(await startAppAudio(audioChoice));
+      const audio = await startAppAudio(audioChoice);
+      if (session !== local.callSession || !screenStream) { audio.stop(); stopAppAudio(); return; }
+      screenStream.addTrack(audio);
       log(`Som da transmissão: ${audioChoice.mode === 'all' ? 'PC todo, menos a Ponte' : audioChoice.name || audioChoice.pid}`);
     } catch (err) {
       toast(`A tela vai sem som: ${err.message}`);
     }
   }
+  if (session !== local.callSession || !screenStream) return;
   local.sharing = true;
   local.quality = quality.label;
   local.screenId = screenStream.id;
@@ -1583,7 +1626,7 @@ function channelMenu(e, c) {
 function onChannels(list) {
   channels = list;
   if (!channels.find((c) => c.id === currentText)) openText('geral');
-  if (local.voice && !channels.find((c) => c.id === local.room)) leaveVoice();
+  if (local.voice && !Direct.matches(local.room) && !channels.find((c) => c.id === local.room)) leaveVoice();
   if (view === 'chat') setView('chat');
   render();
 }
@@ -1604,7 +1647,7 @@ function setView(v) {
     setTimeout(() => $('#composer-input').focus(), 0);
   } else {
     $('#view-title').textContent = local.voice ? roomName(local.room) : 'Sala de voz';
-    $('#view-sub').textContent = 'Áudio e vídeo vão direto de um computador para o outro';
+    $('#view-sub').textContent = Direct.matches(local.room) ? 'Ligação individual · Só vocês dois' : 'Áudio e vídeo vão direto de um computador para o outro';
     wakeUi();
   }
   render();
@@ -1683,6 +1726,7 @@ function renderSidebar() {
       if (p.state.deafened) flags.insertAdjacentHTML('beforeend', ICON.deaf);
       else if (p.state.muted) flags.insertAdjacentHTML('beforeend', ICON.micOff);
       li.append(flags);
+      if (p.id !== me.id) li.append(Direct.button(p));
       ul.append(li);
     }
     rooms.append(ul);
@@ -1713,8 +1757,9 @@ function render() {
 
   // painel de voz
   $('#voice-panel').hidden = !local.voice;
+  $('#voice-panel strong').textContent = Direct.matches(local.room) ? 'Individual' : 'Voz conectada';
   const inVoice = voicePeers().length + (local.voice ? 1 : 0);
-  $('#voice-detail').textContent = local.voice ? `${roomName(local.room)} · ${inVoice} na sala` : '';
+  $('#voice-detail').textContent = Direct.matches(local.room) ? Direct.name() : local.voice ? `${roomName(local.room)} · ${inVoice}` : '';
   $('#stage-empty').hidden = local.voice;
   $('#controls').hidden = !local.voice;
   $('#stage').hidden = !local.voice;
@@ -1742,6 +1787,7 @@ function render() {
     else if (p.state.voice) { tag.className = 'pill-tag voice'; tag.textContent = 'Na voz'; tag.title = roomName(roomOf(p.state)); }
     if (tag.textContent) flags.append(tag);
     if (p.id !== me.id) flags.append(netBars(p.id));
+    if (p.id !== me.id) flags.append(Direct.button(p));
     li.append(flags);
     ml.append(li);
   }
@@ -2228,7 +2274,13 @@ function onHotkey(cmd) {
   else if (cmd === 'clip') saveClip();
 }
 
+function setMembers(open) {
+  document.body.classList.toggle('members-open', open);
+  $('#btn-members').setAttribute('aria-expanded', String(open));
+}
+
 function bind() {
+  Direct.bind();
   document.querySelectorAll('.add-btn').forEach((b) => { b.onclick = () => newChannel(b.dataset.kind); });
   $('#btn-join').onclick = () => joinVoice(local.room || 'sala');
   $('#btn-mute').onclick = toggleMute;
@@ -2301,10 +2353,6 @@ function bind() {
 
   bindFiles();
   // Janela estreita: a lista "Online" vira um painel que abre pelo botão.
-  const setMembers = (open) => {
-    document.body.classList.toggle('members-open', open);
-    $('#btn-members').setAttribute('aria-expanded', String(open));
-  };
   $('#btn-members').onclick = (e) => { e.stopPropagation(); setMembers(!document.body.classList.contains('members-open')); };
   document.addEventListener('click', (e) => {
     if (document.body.classList.contains('members-open') && !e.target.closest('#members-panel')) setMembers(false);
@@ -2326,6 +2374,7 @@ function bind() {
     window.PrivateSettings?.update(status);
   });
   api.onPrivateCallEnded(() => {
+    if (local.room !== 'voz-privada') return;
     if (local.voice) leaveVoice();
     toast('A call privada foi encerrada porque a conexão autorizada terminou.');
   });
@@ -2638,6 +2687,7 @@ function autotest() {
   renderHistory();
   setView('chat');
   applyPtt();
+  if (init.direct) Direct.update(init.direct);
   log(`Ponte pronta em ${me.interfaces.map((i) => i.address).join(', ')} (TCP ${me.tcpPort}, UDP ${me.discoveryPort})`);
   if (me.autotest) autotest();
 })();

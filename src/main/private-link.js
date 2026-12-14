@@ -52,7 +52,10 @@ class PrivateLink extends EventEmitter {
     this.pin = hash(new crypto.X509Certificate(this.identity.cert).raw);
     this.trust = this._load('membership') || this.trust;
     const options = { key: this.identity.private, cert: this.identity.cert, minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3', requestCert: true, rejectUnauthorized: false, handshakeTimeout: 5000 };
-    this.server = tls.createServer(options, socket => this._incoming(socket));
+    this.server = tls.createServer({ ...options, ALPNProtocols: ['ponte-call-v1'] }, socket => {
+      if (socket.alpnProtocol !== 'ponte-call-v1') return this._incoming(socket);
+      if (!this.emit('call-socket', socket)) socket.destroy();
+    });
     this.server.on('tlsClientError', () => {});
     await new Promise((resolve, reject) => {
       const listen = () => {
@@ -254,4 +257,4 @@ class PrivateLink extends EventEmitter {
   setState(state) { this.state = { ...state }; this.broadcast({ t: 'private-state', state: this.state }); }
   stop() { this.stopped = true; clearInterval(this.timer); for (const s of this.sockets) s.destroy(); this.server?.close(); }
 }
-module.exports = { PrivateLink };
+module.exports = { PrivateLink, fingerprint };
